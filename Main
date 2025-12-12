@@ -1,0 +1,83 @@
+local room = workspace.CurrentRoom:FindFirstChildWhichIsA("Model")
+local categories = { "Generators", "Items", "Monsters" }
+local player = game.Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local rootPart = character:WaitForChild("HumanoidRootPart")
+
+-- Helper: create highlight
+local function createHighlight(part, color)
+    local h = Instance.new("Highlight")
+    h.FillTransparency = 1      -- start invisible
+    h.OutlineTransparency = 0
+    h.OutlineColor = color
+    h.Parent = part
+    return h
+end
+
+-- Linear color interpolation
+local function lerpColor(c1, c2, t)
+    return Color3.new(
+        c1.R + (c2.R - c1.R) * t,
+        c1.G + (c2.G - c1.G) * t,
+        c1.B + (c2.B - c1.B) * t
+    )
+end
+
+-- Base colors
+local darkRed = Color3.fromRGB(100, 0, 0)        -- close
+local brightPink = Color3.fromRGB(255, 105, 180) -- far
+local orange = Color3.fromRGB(255, 165, 0)
+local green = Color3.fromRGB(0, 255, 0)
+local blue = Color3.fromRGB(0, 100, 255)
+
+-- Store monster highlights for dynamic update
+local monsterHighlights = {}
+
+-- Setup highlights
+for _, obj in ipairs(room:GetDescendants()) do
+    local parent = obj.Parent
+    if parent and table.find(categories, parent.Name) then
+        for _, part in ipairs(obj:GetDescendants()) do
+            if part:IsA("BasePart") then
+                local highlight
+                if parent.Name == "Monsters" then
+                    highlight = createHighlight(part, darkRed)
+                    table.insert(monsterHighlights, {part = part, highlight = highlight})
+                elseif parent.Name == "Items" then
+                    highlight = createHighlight(part, blue)
+                elseif parent.Name == "Generators" then
+                    local stats = obj:FindFirstChild("Stats")
+                    local completed = stats and stats:FindFirstChild("Completed")
+                    local color = orange -- default uncompleted
+                    if completed and completed:IsA("BoolValue") then
+                        color = completed.Value and green or orange
+                        completed.Changed:Connect(function()
+                            highlight.OutlineColor = completed.Value and green or orange
+                        end)
+                    end
+                    highlight = createHighlight(part, color)
+                end
+            end
+        end
+    end
+end
+
+-- Dynamic update loop for monsters
+spawn(function()
+    while true do
+        for _, info in ipairs(monsterHighlights) do
+            local part = info.part
+            local highlight = info.highlight
+            local distance = (part.Position - rootPart.Position).Magnitude
+            local t = math.clamp(distance / 250, 0, 1) -- 0 = close, 1 = far
+
+            -- Outline color: dark red → bright pink
+            highlight.OutlineColor = lerpColor(darkRed, brightPink, t)
+
+            -- Fill transparency: closer = more filled
+            highlight.FillColor = lerpColor(darkRed, brightPink, t)
+            highlight.FillTransparency = t -- t=0 close → 0 = fully filled, t=1 far → 1 = invisible
+        end
+        task.wait(0.1)
+    end
+end)
